@@ -1,0 +1,537 @@
+--[[
+    ZARK Hub – SAB Premium (BK's Edition)
+    Steal A Brainrot - Script completo
+    Funcionalidades: Auto-Steal, Highest Gen, Highest Value, Nearest, Floor Steal, Modifiers, Invisible, Unlock Door, Disable Animation, Auto-Kick, ESP, XRay, AntiLag, Optimizer
+    Pressione Insert para abrir/fechar a GUI
+--]]
+
+local Player = game:GetService("Players").LocalPlayer
+local Mouse = Player:GetMouse()
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local CoreGui = game:GetService("CoreGui")
+local TeleportService = game:GetService("TeleportService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local ZARK = {
+    Flags = {
+        AutoSteal = false,
+        StealHighestGen = false,
+        StealHighestValue = false,
+        StealNearest = false,
+        FloorSteal = false,
+        StealModifiers = false,
+        InvisibleSteal = false,
+        AutoUnlockDoor = false,
+        DisableAnimation = false,
+        AutoKick = false,
+        ESP = false,
+        XRay = false,
+        AntiLag = false,
+        Optimizer = false
+    },
+    Settings = {
+        StealRange = 50,
+        ModifierValue = 2,
+        ESPColorBrainrot = Color3.fromRGB(255, 50, 50),
+        ESPColorPlayer = Color3.fromRGB(50, 150, 255)
+    },
+    ESPObjects = {},
+    CurrentTarget = nil,
+    LastTarget = nil
+}
+
+local function GetBrainrots()
+    local brainrots = {}
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj.Name:lower():find("brainrot") or obj:IsA("Model") and (obj.Name:find("Brain") or obj.Name:find("Gen")) then
+            table.insert(brainrots, obj)
+        end
+    end
+    return brainrots
+end
+
+local function GetBrainrotGen(brain)
+    local gen = brain:FindFirstChild("Gen") or brain:FindFirstChild("Generation")
+    if gen then return tonumber(gen.Value) or 0 end
+    local genNum = tonumber(brain.Name:match("Gen(%d+)"))
+    return genNum or 0
+end
+
+local function GetBrainrotValue(brain)
+    local value = brain:FindFirstChild("Value") or brain:FindFirstChild("Price")
+    if value then return tonumber(value.Value) or 0 end
+    local valNum = tonumber(brain.Name:match("Val(%d+)"))
+    return valNum or 0
+end
+
+local function GetBestBrainrot()
+    local playerPos = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart") and Player.Character.HumanoidRootPart.Position or Vector3.new()
+    local best = nil
+    local bestScore = ZARK.Flags.StealNearest and math.huge or (ZARK.Flags.StealHighestGen and -1) or (ZARK.Flags.StealHighestValue and -1)
+
+    for _, brain in ipairs(GetBrainrots()) do
+        local root = brain:FindFirstChild("HumanoidRootPart") or brain:FindFirstChild("PrimaryPart") or (brain:IsA("BasePart") and brain)
+        if root and (root.Position - playerPos).Magnitude <= ZARK.Settings.StealRange then
+            local gen = GetBrainrotGen(brain)
+            local value = GetBrainrotValue(brain)
+            local isBetter = false
+
+            if ZARK.Flags.StealNearest then
+                local dist = (root.Position - playerPos).Magnitude
+                if dist < bestScore then
+                    bestScore = dist
+                    isBetter = true
+                end
+            elseif ZARK.Flags.StealHighestGen then
+                if gen > bestScore then
+                    bestScore = gen
+                    isBetter = true
+                end
+            elseif ZARK.Flags.StealHighestValue then
+                if value > bestScore then
+                    bestScore = value
+                    isBetter = true
+                end
+            end
+
+            if isBetter then best = brain end
+        end
+    end
+    return best
+end
+
+local function StealBrainrot(target)
+    if not target then return end
+
+    if ZARK.Flags.FloorSteal and Player.Character and Player.Character:FindFirstChild("HumanoidRootPart") then
+        local hrp = Player.Character.HumanoidRootPart
+        local targetPos = target:FindFirstChild("HumanoidRootPart") and target.HumanoidRootPart.Position or target.Position
+        hrp.CFrame = CFrame.new(targetPos.X, targetPos.Y - 5, targetPos.Z)
+        task.wait(0.1)
+    end
+
+    local invisibleParts = {}
+    if ZARK.Flags.InvisibleSteal and Player.Character then
+        for _, part in ipairs(Player.Character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                table.insert(invisibleParts, {part = part, trans = part.Transparency})
+                part.Transparency = 1
+            end
+        end
+    end
+
+    if ZARK.Flags.DisableAnimation and Player.Character then
+        local humanoid = Player.Character:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            for _, animTrack in ipairs(humanoid:GetPlayingAnimationTracks()) do
+                animTrack:Stop()
+            end
+        end
+    end
+
+    if ZARK.Flags.StealModifiers then
+        local remote = ReplicatedStorage:FindFirstChild("ModifierRemote") or ReplicatedStorage:FindFirstChild("ApplyModifier")
+        if remote then remote:FireServer(ZARK.Settings.ModifierValue) end
+    end
+
+    local humanoid = target:FindFirstChildOfClass("Humanoid")
+    if humanoid then humanoid.Health = 0 else target:Destroy() end
+
+    for _, info in ipairs(invisibleParts) do
+        info.part.Transparency = info.trans
+    end
+
+    if ZARK.Flags.AutoKick then
+        task.wait(0.5)
+        TeleportService:Teleport(game.PlaceId)
+    end
+end
+
+local function UnlockBaseDoor()
+    for _, door in ipairs(workspace:GetDescendants()) do
+        if (door.Name:lower():find("door") or door.Name:lower():find("base")) and door:IsA("BasePart") then
+            local lock = door:FindFirstChild("Lock")
+            if lock then lock:Destroy() end
+            door.CanCollide = false
+            door.Transparency = 0.5
+        end
+    end
+end
+
+task.spawn(function()
+    while RunService.Heartbeat:Wait() do
+        if ZARK.Flags.AutoSteal then
+            if ZARK.Flags.AutoUnlockDoor then UnlockBaseDoor() end
+            local target = GetBestBrainrot()
+            ZARK.CurrentTarget = target
+            if target then
+                StealBrainrot(target)
+                ZARK.LastTarget = target
+            end
+        end
+        task.wait(ZARK.Flags.AntiLag and 0.2 or 0.05)
+    end
+end)
+
+local function CreateMainGUI()
+    local ScreenGui = Instance.new("ScreenGui")
+    ScreenGui.Name = "ZARKHub"
+    ScreenGui.ResetOnSpawn = false
+    ScreenGui.Parent = game:GetService("CoreGui")
+
+    local MainFrame = Instance.new("Frame")
+    MainFrame.Size = UDim2.new(0, 500, 0, 600)
+    MainFrame.Position = UDim2.new(0.5, -250, 0.5, -300)
+    MainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+    MainFrame.BackgroundTransparency = 0.05
+    MainFrame.BorderSizePixel = 0
+    MainFrame.ClipsDescendants = true
+    MainFrame.Parent = ScreenGui
+    Instance.new("UICorner").CornerRadius = UDim.new(0, 12)
+    Instance.new("UICorner").Parent = MainFrame
+
+    local Title = Instance.new("TextLabel")
+    Title.Size = UDim2.new(1, 0, 0, 45)
+    Title.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+    Title.Text = "ZARK Hub – SAB Premium (BK's Edition)"
+    Title.TextColor3 = Color3.fromRGB(255, 200, 100)
+    Title.TextScaled = true
+    Title.Font = Enum.Font.GothamBold
+    Title.BorderSizePixel = 0
+    Title.Parent = MainFrame
+
+    local TabContainer = Instance.new("Frame")
+    TabContainer.Size = UDim2.new(1, 0, 0, 40)
+    TabContainer.Position = UDim2.new(0, 0, 0, 45)
+    TabContainer.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+    TabContainer.BackgroundTransparency = 0.5
+    TabContainer.BorderSizePixel = 0
+    TabContainer.Parent = MainFrame
+
+    local Tabs = {"Brainots", "Features", "Misc", "Priority", "Settings", "Credits"}
+    local TabButtons = {}
+    local Frames = {}
+    local CurrentTab = nil
+
+    for i, tabName in ipairs(Tabs) do
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1 / #Tabs, -2, 1, -6)
+        btn.Position = UDim2.new((i-1)/#Tabs, 2, 0, 3)
+        btn.Text = tabName
+        btn.TextColor3 = Color3.fromRGB(220, 220, 220)
+        btn.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+        btn.BackgroundTransparency = 0.3
+        btn.Font = Enum.Font.GothamSemibold
+        btn.TextScaled = true
+        btn.BorderSizePixel = 0
+        btn.Parent = TabContainer
+        Instance.new("UICorner").CornerRadius = UDim.new(0, 8)
+        Instance.new("UICorner").Parent = btn
+        TabButtons[tabName] = btn
+
+        btn.MouseButton1Click:Connect(function()
+            if CurrentTab then CurrentTab.Visible = false end
+            CurrentTab = Frames[tabName]
+            if CurrentTab then CurrentTab.Visible = true end
+        end)
+    end
+
+    local function AddToggle(parent, text, flagKey, yPos, width)
+        local toggleFrame = Instance.new("Frame")
+        toggleFrame.Size = UDim2.new(width or 0.9, 0, 0, 35)
+        toggleFrame.Position = UDim2.new(0.05, 0, 0, yPos)
+        toggleFrame.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
+        toggleFrame.BackgroundTransparency = 0.4
+        toggleFrame.BorderSizePixel = 0
+        toggleFrame.Parent = parent
+        Instance.new("UICorner").CornerRadius = UDim.new(0, 6)
+        Instance.new("UICorner").Parent = toggleFrame
+
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.new(0.7, 0, 1, 0)
+        label.BackgroundTransparency = 1
+        label.Text = text
+        label.TextColor3 = Color3.fromRGB(240, 240, 240)
+        label.TextXAlignment = Enum.TextXAlignment.Left
+        label.Font = Enum.Font.Gotham
+        label.TextSize = 15
+        label.Parent = toggleFrame
+
+        local toggleBtn = Instance.new("TextButton")
+        toggleBtn.Size = UDim2.new(0, 60, 0, 25)
+        toggleBtn.Position = UDim2.new(1, -70, 0.5, -12.5)
+        toggleBtn.BackgroundColor3 = ZARK.Flags[flagKey] and Color3.fromRGB(0,200,0) or Color3.fromRGB(100,100,100)
+        toggleBtn.Text = ZARK.Flags[flagKey] and "ON" or "OFF"
+        toggleBtn.TextColor3 = Color3.fromRGB(255,255,255)
+        toggleBtn.Font = Enum.Font.GothamBold
+        toggleBtn.TextSize = 14
+        toggleBtn.BorderSizePixel = 0
+        toggleBtn.Parent = toggleFrame
+        Instance.new("UICorner").CornerRadius = UDim.new(0, 4)
+        Instance.new("UICorner").Parent = toggleBtn
+
+        toggleBtn.MouseButton1Click:Connect(function()
+            ZARK.Flags[flagKey] = not ZARK.Flags[flagKey]
+            toggleBtn.Text = ZARK.Flags[flagKey] and "ON" or "OFF"
+            toggleBtn.BackgroundColor3 = ZARK.Flags[flagKey] and Color3.fromRGB(0,200,0) or Color3.fromRGB(100,100,100)
+        end)
+        return toggleFrame
+    end
+
+    -- Brainots tab
+    local BrainotsFrame = Instance.new("ScrollingFrame")
+    BrainotsFrame.Size = UDim2.new(1, 0, 1, -85)
+    BrainotsFrame.Position = UDim2.new(0, 0, 0, 85)
+    BrainotsFrame.BackgroundTransparency = 1
+    BrainotsFrame.CanvasSize = UDim2.new(0, 0, 0, 400)
+    BrainotsFrame.ScrollBarThickness = 6
+    BrainotsFrame.Parent = MainFrame
+    Frames["Brainots"] = BrainotsFrame
+
+    local listLabel = Instance.new("TextLabel")
+    listLabel.Size = UDim2.new(1, -20, 0, 30)
+    listLabel.Position = UDim2.new(0, 10, 0, 10)
+    listLabel.BackgroundTransparency = 1
+    listLabel.Text = "Brainrots encontrados:"
+    listLabel.TextColor3 = Color3.fromRGB(255,200,100)
+    listLabel.Font = Enum.Font.GothamBold
+    listLabel.TextSize = 16
+    listLabel.Parent = BrainotsFrame
+
+    local brainList = Instance.new("TextLabel")
+    brainList.Size = UDim2.new(1, -20, 0, 300)
+    brainList.Position = UDim2.new(0, 10, 0, 45)
+    brainList.BackgroundColor3 = Color3.fromRGB(30,30,40)
+    brainList.BackgroundTransparency = 0.3
+    brainList.Text = "Atualizando..."
+    brainList.TextColor3 = Color3.fromRGB(255,255,255)
+    brainList.TextWrapped = true
+    brainList.TextXAlignment = Enum.TextXAlignment.Left
+    brainList.Font = Enum.Font.Gotham
+    brainList.TextSize = 12
+    brainList.Parent = BrainotsFrame
+    Instance.new("UICorner").CornerRadius = UDim.new(0, 8)
+    Instance.new("UICorner").Parent = brainList
+
+    task.spawn(function()
+        while true do
+            local brainrots = GetBrainrots()
+            local text = ""
+            for i, b in ipairs(brainrots) do
+                local gen = GetBrainrotGen(b)
+                local val = GetBrainrotValue(b)
+                text = text .. string.format("%d. %s (Gen: %d | Valor: %d)\n", i, b.Name, gen, val)
+                if i >= 20 then break end
+            end
+            brainList.Text = text ~= "" and text or "Nenhum brainrot encontrado."
+            task.wait(2)
+        end
+    end)
+
+    -- Features tab
+    local FeaturesFrame = Instance.new("ScrollingFrame")
+    FeaturesFrame.Size = UDim2.new(1, 0, 1, -85)
+    FeaturesFrame.Position = UDim2.new(0, 0, 0, 85)
+    FeaturesFrame.BackgroundTransparency = 1
+    FeaturesFrame.CanvasSize = UDim2.new(0, 0, 0, 500)
+    FeaturesFrame.ScrollBarThickness = 6
+    FeaturesFrame.Parent = MainFrame
+    FeaturesFrame.Visible = false
+    Frames["Features"] = FeaturesFrame
+
+    local y = 10
+    AddToggle(FeaturesFrame, "Auto-Steal (Geral)", "AutoSteal", y, 0.95); y = y + 45
+    AddToggle(FeaturesFrame, "Steal Highest Gen", "StealHighestGen", y, 0.95); y = y + 45
+    AddToggle(FeaturesFrame, "Steal Highest Value", "StealHighestValue", y, 0.95); y = y + 45
+    AddToggle(FeaturesFrame, "Steal Nearest", "StealNearest", y, 0.95); y = y + 45
+    AddToggle(FeaturesFrame, "Floor Steal (Roubo pelo chão)", "FloorSteal", y, 0.95); y = y + 45
+    AddToggle(FeaturesFrame, "Steal Modifiers", "StealModifiers", y, 0.95); y = y + 45
+    AddToggle(FeaturesFrame, "Invisible During Steal", "InvisibleSteal", y, 0.95); y = y + 45
+    AddToggle(FeaturesFrame, "Auto Unlock Base Door", "AutoUnlockDoor", y, 0.95); y = y + 45
+    AddToggle(FeaturesFrame, "Disable Animation", "DisableAnimation", y, 0.95); y = y + 45
+    AddToggle(FeaturesFrame, "Auto-Kick After Steal", "AutoKick", y, 0.95); y = y + 45
+
+    -- Misc tab
+    local MiscFrame = Instance.new("ScrollingFrame")
+    MiscFrame.Size = UDim2.new(1, 0, 1, -85)
+    MiscFrame.Position = UDim2.new(0, 0, 0, 85)
+    MiscFrame.BackgroundTransparency = 1
+    MiscFrame.CanvasSize = UDim2.new(0, 0, 0, 300)
+    MiscFrame.ScrollBarThickness = 6
+    MiscFrame.Parent = MainFrame
+    MiscFrame.Visible = false
+    Frames["Misc"] = MiscFrame
+
+    y = 10
+    AddToggle(MiscFrame, "ESP (Wallhack)", "ESP", y, 0.95); y = y + 45
+    AddToggle(MiscFrame, "Raio-X (Atravessar paredes)", "XRay", y, 0.95); y = y + 45
+    AddToggle(MiscFrame, "Anti-Lag (Reduz updates)", "AntiLag", y, 0.95); y = y + 45
+    AddToggle(MiscFrame, "Otimizador de Desempenho", "Optimizer", y, 0.95); y = y + 45
+
+    -- Priority tab
+    local PriorityFrame = Instance.new("ScrollingFrame")
+    PriorityFrame.Size = UDim2.new(1, 0, 1, -85)
+    PriorityFrame.Position = UDim2.new(0, 0, 0, 85)
+    PriorityFrame.BackgroundTransparency = 1
+    PriorityFrame.CanvasSize = UDim2.new(0, 0, 0, 200)
+    PriorityFrame.ScrollBarThickness = 6
+    PriorityFrame.Parent = MainFrame
+    PriorityFrame.Visible = false
+    Frames["Priority"] = PriorityFrame
+
+    y = 10
+    local rangeBox = Instance.new("TextBox")
+    rangeBox.Size = UDim2.new(0.8, 0, 0, 35)
+    rangeBox.Position = UDim2.new(0.1, 0, 0, y)
+    rangeBox.BackgroundColor3 = Color3.fromRGB(60,60,70)
+    rangeBox.Text = "Alcance: " .. ZARK.Settings.StealRange
+    rangeBox.TextColor3 = Color3.fromRGB(255,255,255)
+    rangeBox.Font = Enum.Font.Gotham
+    rangeBox.TextSize = 16
+    rangeBox.Parent = PriorityFrame
+    rangeBox.FocusLost:Connect(function()
+        local num = tonumber(rangeBox.Text)
+        if num then ZARK.Settings.StealRange = math.clamp(num, 10, 200) end
+        rangeBox.Text = "Alcance: " .. ZARK.Settings.StealRange
+    end)
+    y = y + 50
+
+    local modBox = Instance.new("TextBox")
+    modBox.Size = UDim2.new(0.8, 0, 0, 35)
+    modBox.Position = UDim2.new(0.1, 0, 0, y)
+    modBox.BackgroundColor3 = Color3.fromRGB(60,60,70)
+    modBox.Text = "Modificador (x): " .. ZARK.Settings.ModifierValue
+    modBox.TextColor3 = Color3.fromRGB(255,255,255)
+    modBox.Font = Enum.Font.Gotham
+    modBox.TextSize = 16
+    modBox.Parent = PriorityFrame
+    modBox.FocusLost:Connect(function()
+        local num = tonumber(modBox.Text)
+        if num then ZARK.Settings.ModifierValue = math.clamp(num, 1, 10) end
+        modBox.Text = "Modificador (x): " .. ZARK.Settings.ModifierValue
+    end)
+
+    -- Settings tab
+    local SettingsFrame = Instance.new("ScrollingFrame")
+    SettingsFrame.Size = UDim2.new(1, 0, 1, -85)
+    SettingsFrame.Position = UDim2.new(0, 0, 0, 85)
+    SettingsFrame.BackgroundTransparency = 1
+    SettingsFrame.CanvasSize = UDim2.new(0, 0, 0, 300)
+    SettingsFrame.ScrollBarThickness = 6
+    SettingsFrame.Parent = MainFrame
+    SettingsFrame.Visible = false
+    Frames["Settings"] = SettingsFrame
+
+    y = 10
+    local colorBrain = Instance.new("TextButton")
+    colorBrain.Size = UDim2.new(0.4, 0, 0, 35)
+    colorBrain.Position = UDim2.new(0.05, 0, 0, y)
+    colorBrain.BackgroundColor3 = ZARK.Settings.ESPColorBrainrot
+    colorBrain.Text = "Cor Brainrot"
+    colorBrain.TextColor3 = Color3.fromRGB(0,0,0)
+    colorBrain.Font = Enum.Font.Gotham
+    colorBrain.TextSize = 14
+    colorBrain.Parent = SettingsFrame
+    colorBrain.MouseButton1Click:Connect(function()
+        ZARK.Settings.ESPColorBrainrot = Color3.fromRGB(math.random(0,255), math.random(0,255), math.random(0,255))
+        colorBrain.BackgroundColor3 = ZARK.Settings.ESPColorBrainrot
+    end)
+
+    local colorPlayer = Instance.new("TextButton")
+    colorPlayer.Size = UDim2.new(0.4, 0, 0, 35)
+    colorPlayer.Position = UDim2.new(0.55, 0, 0, y)
+    colorPlayer.BackgroundColor3 = ZARK.Settings.ESPColorPlayer
+    colorPlayer.Text = "Cor Jogador"
+    colorPlayer.TextColor3 = Color3.fromRGB(0,0,0)
+    colorPlayer.Font = Enum.Font.Gotham
+    colorPlayer.TextSize = 14
+    colorPlayer.Parent = SettingsFrame
+    colorPlayer.MouseButton1Click:Connect(function()
+        ZARK.Settings.ESPColorPlayer = Color3.fromRGB(math.random(0,255), math.random(0,255), math.random(0,255))
+        colorPlayer.BackgroundColor3 = ZARK.Settings.ESPColorPlayer
+    end)
+
+    -- Credits tab
+    local CreditsFrame = Instance.new("Frame")
+    CreditsFrame.Size = UDim2.new(1, 0, 1, -85)
+    CreditsFrame.Position = UDim2.new(0, 0, 0, 85)
+    CreditsFrame.BackgroundTransparency = 1
+    CreditsFrame.Parent = MainFrame
+    CreditsFrame.Visible = false
+    Frames["Credits"] = CreditsFrame
+
+    local creditText = Instance.new("TextLabel")
+    creditText.Size = UDim2.new(0.9, 0, 0, 200)
+    creditText.Position = UDim2.new(0.05, 0, 0.2, 0)
+    creditText.BackgroundTransparency = 1
+    creditText.Text = "ZARK Hub – SAB Premium\nBaseado no BK's Hub v1.4\n\nFuncionalidades adicionadas:\n- Highest Gen / Value\n- Floor Steal\n- Modifiers\n- Invisible Steal\n- Auto Unlock Door\n- Auto-Kick\n- Disable Animation\n\ndiscord.gg/zarkhub | RoCheats.com"
+    creditText.TextColor3 = Color3.fromRGB(220,220,220)
+    creditText.TextScaled = true
+    creditText.Font = Enum.Font.Gotham
+    creditText.TextWrapped = true
+    creditText.Parent = CreditsFrame
+
+    -- ESP System
+    local function ClearESP()
+        for _, obj in ipairs(ZARK.ESPObjects) do
+            if obj and obj.Parent then obj:Destroy() end
+        end
+        ZARK.ESPObjects = {}
+    end
+
+    local function UpdateESP()
+        ClearESP()
+        if not ZARK.Flags.ESP then return end
+        for _, player in ipairs(game:GetService("Players"):GetPlayers()) do
+            if player ~= Player and player.Character then
+                local highlight = Instance.new("Highlight")
+                highlight.Adornee = player.Character
+                highlight.FillColor = ZARK.Settings.ESPColorPlayer
+                highlight.OutlineColor = Color3.fromRGB(255,255,255)
+                highlight.FillTransparency = 0.6
+                highlight.DepthMode = ZARK.Flags.XRay and Enum.HighlightDepthMode.AlwaysOnTop or Enum.HighlightDepthMode.Occluded
+                highlight.Parent = game:GetService("CoreGui")
+                table.insert(ZARK.ESPObjects, highlight)
+            end
+        end
+        for _, brain in ipairs(GetBrainrots()) do
+            local highlight = Instance.new("Highlight")
+            highlight.Adornee = brain
+            highlight.FillColor = ZARK.Settings.ESPColorBrainrot
+            highlight.OutlineColor = Color3.fromRGB(255,0,0)
+            highlight.FillTransparency = 0.4
+            highlight.DepthMode = ZARK.Flags.XRay and Enum.HighlightDepthMode.AlwaysOnTop or Enum.HighlightDepthMode.Occluded
+            highlight.Parent = game:GetService("CoreGui")
+            table.insert(ZARK.ESPObjects, highlight)
+        end
+    end
+
+    local lastESP = false
+    local lastXRay = false
+    RunService.RenderStepped:Connect(function()
+        if ZARK.Flags.ESP ~= lastESP or ZARK.Flags.XRay ~= lastXRay then
+            lastESP = ZARK.Flags.ESP
+            lastXRay = ZARK.Flags.XRay
+            if ZARK.Flags.ESP then UpdateESP() else ClearESP() end
+        end
+    end)
+
+    if ZARK.Flags.Optimizer then
+        settings().Rendering.QualityLevel = 1
+        game:GetService("Lighting").GlobalShadows = false
+    end
+
+    UserInputService.InputBegan:Connect(function(input, gpe)
+        if gpe then return end
+        if input.KeyCode == Enum.KeyCode.Insert then
+            MainFrame.Visible = not MainFrame.Visible
+        end
+    end)
+
+    TabButtons["Features"]:Fire()
+end
+
+pcall(CreateMainGUI)
+print("ZARK Hub – SAB Premium (BK's Edition) carregado! Pressione Insert para abrir.")
